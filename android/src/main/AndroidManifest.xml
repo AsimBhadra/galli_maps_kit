@@ -1,3 +1,27 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
   package="com.gallimaps.galli_maps_kit">
+
+    <!-- Needed for map tile loading, reverse geocoding, and deep-link
+         hand-off (GalliLocationPreview / GalliAppLink). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Needed for the my-location blue dot in GalliLocationPreview. The
+         host app is expected to have already requested and been granted
+         this at runtime; declaring it here just ensures it's present in
+         the merged manifest. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Android 11+ package visibility: lets url_launcher resolve an
+         external browser/app for the GalliMaps deep link. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" />
+        </intent>
+    </queries>
 </manifest>

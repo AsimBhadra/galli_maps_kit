@@ -56,3 +56,48 @@ final url = await GalliAppLink.generate(
 | `latitude`  | `double` | yes      | Latitude of the point                            |
 | `longitude` | `double` | yes      | Longitude of the point                           |
 | `name`      | `String` | no       | Display name for the point. Defaults to `Location` |
+
+## Location Preview
+
+`GalliLocationPreview.open()` pushes a full-screen, native map preview of a single point — no WebView. It shows a full-bleed pan/zoom map (MapLibre GL) with a pin marker, a floating bottom sheet with the resolved name/address, and Directions/Share actions that hand off to the GalliMaps app via `GalliAppLink`. A my-location button centers the camera on the device's current position (shown as a blue dot).
+
+```dart
+await GalliLocationPreview.open(
+  context,
+  latitude: 27.7172,
+  longitude: 85.3240,
+  name: 'Thamel, Kathmandu', // optional — shown immediately, doesn't block on geocoding
+);
+```
+
+If `name`/`address` aren't supplied, the screen reverse-geocodes the coordinate in the background and fills them in once resolved, without blocking the map from rendering — the resolved name is also used as the label rendered below the marker on the map. If reverse geocoding fails or times out, the raw coordinates are shown instead. If the map fails to load (no or poor internet), a "Whoops!" retry state is shown in place of the map.
+
+`GalliMapsKit.initialize()` must be called before `GalliLocationPreview.open()`.
+
+### Parameters
+
+| Parameter          | Type                   | Required | Description                                                                                                    |
+|--------------------|------------------------|----------|------------------------------------------------------------------------------------------------------------------|
+| `context`          | `BuildContext`         | yes      | Used to push the full-screen route                                                                             |
+| `latitude`         | `double`               | yes      | Latitude of the point. Must be in `[-90, 90]`                                                                  |
+| `longitude`        | `double`               | yes      | Longitude of the point. Must be in `[-180, 180]`                                                               |
+| `name`             | `String`               | no       | Display name shown immediately, before reverse geocoding resolves                                              |
+| `address`          | `String`               | no       | Pre-resolved address; skips reverse geocoding for the address line                                             |
+| `reverseGeocoder`  | `GalliReverseGeocoder` | no       | Override the default reverse-geocoding implementation (mainly for tests)                                       |
+| `showAppBar`       | `bool`                 | no       | Show a native `AppBar` instead of the floating top-left back button. Defaults to `false`                       |
+| `showAppBarTitle`  | `bool`                 | no       | Show the resolved name/coordinate as the `AppBar` title, when `showAppBar` is `true`. Defaults to `true`        |
+| `showGalliBranding`| `bool`                 | no       | Show the GalliMaps logo watermark on the map. Defaults to `true`                                                |
+| `markerImageUrl`   | `String`               | no       | Custom marker image URL; falls back to the bundled default pin on load failure                                 |
+| `markerSize`       | `double`               | no       | On-screen marker height/width in logical pixels, regardless of the source image's resolution. Defaults to `44` |
+| `titleColor`       | `Color`                | no       | Color of the title label rendered below the marker on the map. Defaults to `Color(0xFF212121)`                 |
+
+Throws `GalliException` if `GalliMapsKit.initialize()` hasn't been called, or if `latitude`/`longitude` are out of range or `NaN`.
+
+### Platform setup
+
+The map is rendered with [maplibre_gl](https://pub.dev/packages/maplibre_gl), which needs:
+
+- **iOS** — a deployment target of iOS 13.0+ (set `platform :ios, '13.0'` in your app's `ios/Podfile`), and an `NSLocationWhenInUseUsageDescription` key in your app's `Info.plist` (required for the my-location dot; iOS crashes without it, independent of whether permission is actually granted).
+- **Android** — `minSdkVersion` 21+. The `INTERNET` permission, `ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION`, and the package-visibility `<queries>` needed for the Directions/Share hand-off ship in this plugin's own manifest and merge into your app automatically — no action needed.
+
+This package does **not** request location permission itself — it assumes your app has already requested and been granted it before `GalliLocationPreview.open()` is called. Without that permission, the my-location dot and button simply won't do anything (no crash, no error).

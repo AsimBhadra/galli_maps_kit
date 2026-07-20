@@ -34,10 +34,13 @@ final class GalliAppLink {
       );
     }
 
-    final effectiveName =
-        (name == null || name.trim().isEmpty) ? 'Location' : name;
+    final effectiveName = (name == null || name.trim().isEmpty)
+        ? 'Location'
+        : name;
 
-    final polyline = encodePolyline([[latitude, longitude]]);
+    final polyline = encodePolyline([
+      [latitude, longitude],
+    ]);
 
     final payload = <String, dynamic>{
       't': 'p',
@@ -46,8 +49,7 @@ final class GalliAppLink {
     };
 
     final jsonStr = jsonEncode(payload);
-    final encoded =
-        base64Url.encode(utf8.encode(jsonStr)).replaceAll('=', '');
+    final encoded = base64Url.encode(utf8.encode(jsonStr)).replaceAll('=', '');
 
     return '$_host/link/?data=$encoded';
   }
