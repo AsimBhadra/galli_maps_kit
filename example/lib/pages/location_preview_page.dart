@@ -92,152 +92,155 @@ class _LocationPreviewPageState extends State<LocationPreviewPage> {
       appBar: AppBar(title: const Text('Location Preview')),
       body: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _latController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Latitude',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _lngController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Longitude',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _nameController,
-              decoration: const InputDecoration(
-                labelText: 'Name (optional)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _addressController,
-              decoration: const InputDecoration(
-                labelText: 'Address (optional)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _markerUrlController,
-              decoration: const InputDecoration(
-                labelText: 'Marker image URL (optional)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Leave name/address blank to see them resolved automatically '
-              'via reverse geocoding.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show app bar'),
-              value: _showAppBar,
-              onChanged: (value) => setState(() => _showAppBar = value),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show app bar title'),
-              value: _showAppBarTitle,
-              onChanged: _showAppBar
-                  ? (value) => setState(() => _showAppBarTitle = value)
-                  : null,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show GalliMaps branding'),
-              value: _showGalliBranding,
-              onChanged: (value) => setState(() => _showGalliBranding = value),
-            ),
-            Row(
-              children: [
-                Text(
-                  'Marker size: ${_markerSize.round()}',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                Expanded(
-                  child: Slider(
-                    min: 24,
-                    max: 96,
-                    divisions: 72,
-                    value: _markerSize,
-                    onChanged: (value) => setState(() => _markerSize = value),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Marker title color',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 12,
-              children: [
-                for (final color in _titleColorOptions)
-                  InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => setState(() => _titleColor = color),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _titleColor == color
-                              ? Theme.of(context).colorScheme.primary
-                              : Colors.transparent,
-                          width: 3,
-                        ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _latController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Latitude',
+                        border: OutlineInputBorder(),
                       ),
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _loading ? null : _openPreview,
-              icon: const Icon(Icons.map_outlined),
-              label: const Text('Open Preview'),
-            ),
-            const SizedBox(height: 24),
-            if (_loading) const Center(child: CircularProgressIndicator()),
-            if (_error != null)
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _lngController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Longitude',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-          ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Name (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _addressController,
+                decoration: const InputDecoration(
+                  labelText: 'Address (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _markerUrlController,
+                decoration: const InputDecoration(
+                  labelText: 'Marker image URL (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Leave name/address blank to see them resolved automatically '
+                'via reverse geocoding.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 16),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show app bar'),
+                value: _showAppBar,
+                onChanged: (value) => setState(() => _showAppBar = value),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show app bar title'),
+                value: _showAppBarTitle,
+                onChanged: _showAppBar
+                    ? (value) => setState(() => _showAppBarTitle = value)
+                    : null,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show GalliMaps branding'),
+                value: _showGalliBranding,
+                onChanged: (value) =>
+                    setState(() => _showGalliBranding = value),
+              ),
+              Row(
+                children: [
+                  Text(
+                    'Marker size: ${_markerSize.round()}',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  Expanded(
+                    child: Slider(
+                      min: 24,
+                      max: 96,
+                      divisions: 72,
+                      value: _markerSize,
+                      onChanged: (value) => setState(() => _markerSize = value),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Marker title color',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                children: [
+                  for (final color in _titleColorOptions)
+                    InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => setState(() => _titleColor = color),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _titleColor == color
+                                ? Theme.of(context).colorScheme.primary
+                                : Colors.transparent,
+                            width: 3,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _loading ? null : _openPreview,
+                icon: const Icon(Icons.map_outlined),
+                label: const Text('Open Preview'),
+              ),
+              const SizedBox(height: 24),
+              if (_loading) const Center(child: CircularProgressIndicator()),
+              if (_error != null)
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+            ],
+          ),
         ),
       ),
     );

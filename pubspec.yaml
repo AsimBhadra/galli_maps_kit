@@ -13,7 +13,7 @@ dependencies:
   google_polyline_algorithm: ^3.1.0
   plugin_platform_interface: ^2.0.2
   http: ^1.2.0
-  maplibre_gl: ^0.26.1
+  maplibre_gl: ^0.21.0
   share_plus: ^12.0.2
   url_launcher: ^6.3.1
   flutter_svg: ^2.3.0
