@@ -23,12 +23,13 @@ allprojects {
 
 plugins {
     id("com.android.library")
+    id("org.jetbrains.kotlin.android")
 }
 
 android {
     namespace = "com.gallimaps.galli_maps_kit"
 
-    compileSdk = 36
+    compileSdk = 35
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -45,7 +46,7 @@ android {
     }
 
     defaultConfig {
-        minSdk = 24
+        minSdk = 23
     }
 
     testOptions {
