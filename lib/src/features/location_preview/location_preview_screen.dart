@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:galli_maps_kit/src/core/galli_exception.dart';
 import 'package:galli_maps_kit/src/features/app_links/galli_app_link.dart';
+import 'package:galli_maps_kit/src/features/location_preview/galli_location_marker.dart';
 import 'package:galli_maps_kit/src/features/location_preview/galli_reverse_geocoder.dart';
 import 'package:galli_maps_kit/src/features/location_preview/location_preview_map.dart';
 import 'package:galli_maps_kit/src/features/location_preview/location_preview_strings.dart';
@@ -13,16 +14,18 @@ import 'package:url_launcher/url_launcher.dart';
 /// GalliMaps brand color, used for the primary "Directions" action.
 const Color _primaryColor = Color(0xFFEE6621);
 
-/// Full-screen, read-only preview of a single map point: full-bleed pan/zoom
-/// map with a fixed pin, and a floating bottom sheet showing the resolved
-/// name/address plus Directions/Share hand-off into the GalliMaps app.
-/// Pushed via `GalliLocationPreview.open`.
+/// Full-screen, read-only preview of one or more map points: full-bleed
+/// pan/zoom map with a fixed pin per marker, and a floating bottom sheet
+/// showing the resolved name/address plus Directions/Share hand-off into
+/// the GalliMaps app. Pushed via `GalliLocationPreview.open` /
+/// `GalliLocationPreview.openMultiple`.
+///
+/// With a single marker, its bottom sheet is shown immediately. With
+/// multiple markers, the camera fits all of them on load and no sheet is
+/// shown until one is tapped.
 class LocationPreviewScreen extends StatefulWidget {
-  const LocationPreviewScreen({
-    required this.latitude,
-    required this.longitude,
-    this.name,
-    this.address,
+  LocationPreviewScreen({
+    required this.markers,
     this.reverseGeocoder,
     this.showAppBar = false,
     this.showAppBarTitle = true,
@@ -30,13 +33,12 @@ class LocationPreviewScreen extends StatefulWidget {
     this.markerImageUrl,
     this.markerSize = 44,
     this.titleColor = const Color(0xFF212121),
+    this.directionsButtonStyle,
+    this.shareButtonStyle,
     super.key,
-  });
+  }) : assert(markers.isNotEmpty, 'markers must not be empty.');
 
-  final double latitude;
-  final double longitude;
-  final String? name;
-  final String? address;
+  final List<GalliLocationMarker> markers;
 
   /// Overridable seam for DI/testing; defaults to [GalliHttpReverseGeocoder].
   final GalliReverseGeocoder? reverseGeocoder;
@@ -52,14 +54,22 @@ class LocationPreviewScreen extends StatefulWidget {
   final bool showGalliBranding;
 
   /// URL of a custom marker image; falls back to the bundled default marker
-  /// when null or on load failure.
+  /// when null or on load failure. Applies to every marker.
   final String? markerImageUrl;
 
   /// On-screen marker height/width, in logical pixels.
   final double markerSize;
 
-  /// Color of the title label rendered below the marker on the map.
+  /// Color of the title label rendered below the selected marker on the map.
   final Color titleColor;
+
+  /// Style overrides for the primary "Directions" button, merged over the
+  /// package's default [FilledButton] style.
+  final ButtonStyle? directionsButtonStyle;
+
+  /// Style overrides for the "Share" button, merged over the package's
+  /// default [OutlinedButton] style.
+  final ButtonStyle? shareButtonStyle;
 
   @override
   State<LocationPreviewScreen> createState() => _LocationPreviewScreenState();
@@ -69,9 +79,13 @@ class _LocationPreviewScreenState extends State<LocationPreviewScreen> {
   late final GalliReverseGeocoder _geocoder =
       widget.reverseGeocoder ?? GalliHttpReverseGeocoder();
 
-  String? _name;
-  String? _address;
-  bool _resolvingAddress = false;
+  bool get _isSingleMarker => widget.markers.length == 1;
+
+  int? _selectedIndex;
+  final Map<int, String?> _names = {};
+  final Map<int, String?> _addresses = {};
+  final Set<int> _resolvingIndices = {};
+
   bool _directionsInFlight = false;
   bool _shareInFlight = false;
 
@@ -83,10 +97,15 @@ class _LocationPreviewScreenState extends State<LocationPreviewScreen> {
   @override
   void initState() {
     super.initState();
-    _name = _nonEmpty(widget.name);
-    _address = _nonEmpty(widget.address);
-    if (_name == null || _address == null) {
-      _resolveAddress();
+    for (var i = 0; i < widget.markers.length; i++) {
+      final marker = widget.markers[i];
+      _names[i] = _nonEmpty(marker.name);
+      _addresses[i] = _nonEmpty(marker.address);
+    }
+    // A single marker always shows its sheet; with multiple markers, none
+    // is selected until the user taps one.
+    if (_isSingleMarker) {
+      _selectMarker(0);
     }
   }
 
@@ -95,43 +114,54 @@ class _LocationPreviewScreenState extends State<LocationPreviewScreen> {
     return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
-  String get _coordinateLabel =>
-      '${widget.latitude.toStringAsFixed(6)}, ${widget.longitude.toStringAsFixed(6)}';
+  String _coordinateLabelFor(GalliLocationMarker marker) =>
+      '${marker.latitude.toStringAsFixed(6)}, ${marker.longitude.toStringAsFixed(6)}';
 
-  Future<void> _resolveAddress() async {
-    setState(() => _resolvingAddress = true);
+  void _selectMarker(int index) {
+    setState(() => _selectedIndex = index);
+    if (_names[index] == null || _addresses[index] == null) {
+      _resolveAddress(index);
+    }
+  }
+
+  Future<void> _resolveAddress(int index) async {
+    if (_resolvingIndices.contains(index)) return;
+    final marker = widget.markers[index];
+    setState(() => _resolvingIndices.add(index));
     try {
       final resolved = await _geocoder.reverseGeocode(
-        latitude: widget.latitude,
-        longitude: widget.longitude,
+        latitude: marker.latitude,
+        longitude: marker.longitude,
       );
       if (!mounted) return;
       setState(() {
-        _name ??= _nonEmpty(resolved.name);
-        _address ??= _nonEmpty(resolved.address);
-        _resolvingAddress = false;
+        _names[index] ??= _nonEmpty(resolved.name);
+        _addresses[index] ??= _nonEmpty(resolved.address);
+        _resolvingIndices.remove(index);
       });
     } catch (e, st) {
       if (kDebugMode) {
         log(
-          'Failed to resolve address for ${widget.latitude}, ${widget.longitude}: $e',
+          'Failed to resolve address for ${marker.latitude}, ${marker.longitude}: $e',
           stackTrace: st,
         );
       }
       // Graceful fallback: keep whatever coordinate label is already shown.
       if (!mounted) return;
-      setState(() => _resolvingAddress = false);
+      setState(() => _resolvingIndices.remove(index));
     }
   }
 
   Future<void> _onDirections() async {
-    if (_directionsInFlight) return;
+    final index = _selectedIndex;
+    if (index == null || _directionsInFlight) return;
     setState(() => _directionsInFlight = true);
     try {
+      final marker = widget.markers[index];
       final url = await GalliAppLink.generate(
-        latitude: widget.latitude,
-        longitude: widget.longitude,
-        name: _name,
+        latitude: marker.latitude,
+        longitude: marker.longitude,
+        name: _names[index],
       );
       final launched = await launchUrl(
         Uri.parse(url),
@@ -150,16 +180,18 @@ class _LocationPreviewScreenState extends State<LocationPreviewScreen> {
   }
 
   Future<void> _onShare() async {
-    if (_shareInFlight) return;
+    final index = _selectedIndex;
+    if (index == null || _shareInFlight) return;
     setState(() => _shareInFlight = true);
     try {
+      final marker = widget.markers[index];
       final url = await GalliAppLink.generate(
-        latitude: widget.latitude,
-        longitude: widget.longitude,
-        name: _name,
+        latitude: marker.latitude,
+        longitude: marker.longitude,
+        name: _names[index],
       );
       await SharePlus.instance.share(
-        ShareParams(uri: Uri.parse(url), subject: _name),
+        ShareParams(uri: Uri.parse(url), subject: _names[index]),
       );
     } catch (_) {
       _showError(GalliLocationPreviewStrings.shareError);
@@ -185,19 +217,31 @@ class _LocationPreviewScreenState extends State<LocationPreviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final primaryLabel = _name ?? _coordinateLabel;
-    final secondaryLabel =
-        _address ??
-        (_resolvingAddress
-            ? GalliLocationPreviewStrings.resolvingAddress
-            : (_name == null ? null : _coordinateLabel));
+    final selectedIndex = _selectedIndex;
+    final selectedMarker = selectedIndex == null
+        ? null
+        : widget.markers[selectedIndex];
+
+    final primaryLabel = selectedMarker == null
+        ? null
+        : (_names[selectedIndex] ?? _coordinateLabelFor(selectedMarker));
+    final secondaryLabel = selectedMarker == null
+        ? null
+        : (_addresses[selectedIndex] ??
+              (_resolvingIndices.contains(selectedIndex)
+                  ? GalliLocationPreviewStrings.resolvingAddress
+                  : (_names[selectedIndex] == null
+                        ? null
+                        : _coordinateLabelFor(selectedMarker))));
+
+    final showSheet = selectedIndex != null && primaryLabel != null;
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureSheet());
 
     return Scaffold(
       appBar: widget.showAppBar
           ? AppBar(
-              title: widget.showAppBarTitle
+              title: widget.showAppBarTitle && primaryLabel != null
                   ? Text(
                       primaryLabel,
                       maxLines: 1,
@@ -206,42 +250,56 @@ class _LocationPreviewScreenState extends State<LocationPreviewScreen> {
                   : null,
             )
           : null,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: GalliLocationPreviewMap(
-              latitude: widget.latitude,
-              longitude: widget.longitude,
-              title: primaryLabel,
-              titleColor: widget.titleColor,
-              showGalliBranding: widget.showGalliBranding,
-              markerImageUrl: widget.markerImageUrl,
-              markerSize: widget.markerSize,
-              bottomOverlayPadding: _sheetHeight + 16,
-            ),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: _LocationPreviewSheet(
-              key: _sheetKey,
-              title: primaryLabel,
-              subtitle: secondaryLabel,
-              directionsInFlight: _directionsInFlight,
-              onDirections: _onDirections,
-              shareInFlight: _shareInFlight,
-              onShare: _onShare,
-            ),
-          ),
-          if (!widget.showAppBar)
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: _FloatingBackButton(
-                  onTap: () => Navigator.of(context).maybePop(),
-                ),
+      // SizedBox.expand forces the Stack to fill the Scaffold body
+      // regardless of which optional children (sheet, back button) are
+      // present. Scaffold.body gives loose constraints, and a bare Stack
+      // sizes itself to its largest non-Positioned child (Positioned.fill
+      // doesn't count) -- without this, the map would shrink to fit just
+      // the back button whenever the sheet isn't shown.
+      body: SizedBox.expand(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GalliLocationPreviewMap(
+                markers: widget.markers,
+                titles: [
+                  for (var i = 0; i < widget.markers.length; i++) _names[i],
+                ],
+                selectedIndex: selectedIndex,
+                titleColor: widget.titleColor,
+                onMarkerTapped: _selectMarker,
+                showGalliBranding: widget.showGalliBranding,
+                markerImageUrl: widget.markerImageUrl,
+                markerSize: widget.markerSize,
+                bottomOverlayPadding: showSheet ? _sheetHeight + 16 : 16,
               ),
             ),
-        ],
+            if (showSheet)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: _LocationPreviewSheet(
+                  key: _sheetKey,
+                  title: primaryLabel,
+                  subtitle: secondaryLabel,
+                  directionsInFlight: _directionsInFlight,
+                  onDirections: _onDirections,
+                  shareInFlight: _shareInFlight,
+                  onShare: _onShare,
+                  directionsButtonStyle: widget.directionsButtonStyle,
+                  shareButtonStyle: widget.shareButtonStyle,
+                ),
+              ),
+            if (!widget.showAppBar)
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: _FloatingBackButton(
+                    onTap: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -255,6 +313,8 @@ class _LocationPreviewSheet extends StatelessWidget {
     required this.onDirections,
     required this.shareInFlight,
     required this.onShare,
+    this.directionsButtonStyle,
+    this.shareButtonStyle,
     super.key,
   });
 
@@ -264,6 +324,8 @@ class _LocationPreviewSheet extends StatelessWidget {
   final VoidCallback onDirections;
   final bool shareInFlight;
   final VoidCallback onShare;
+  final ButtonStyle? directionsButtonStyle;
+  final ButtonStyle? shareButtonStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -311,7 +373,7 @@ class _LocationPreviewSheet extends StatelessWidget {
                         foregroundColor: Colors.white,
                         shape: const StadiumBorder(),
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
+                      ).merge(directionsButtonStyle),
                       onPressed: directionsInFlight ? null : onDirections,
                       icon: const Icon(Icons.near_me),
                       label: const Text(GalliLocationPreviewStrings.directions),
@@ -327,7 +389,7 @@ class _LocationPreviewSheet extends StatelessWidget {
                         vertical: 14,
                         horizontal: 16,
                       ),
-                    ),
+                    ).merge(shareButtonStyle),
                     onPressed: shareInFlight ? null : onShare,
                     icon: const Icon(Icons.share),
                     label: const Text(GalliLocationPreviewStrings.share),

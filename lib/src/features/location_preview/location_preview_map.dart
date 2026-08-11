@@ -5,6 +5,7 @@ import 'dart:ui' as ui show instantiateImageCodec;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_svg/svg.dart';
+import 'package:galli_maps_kit/src/features/location_preview/galli_location_marker.dart';
 import 'package:galli_maps_kit/src/features/location_preview/location_preview_strings.dart';
 import 'package:http/http.dart' as http;
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -14,17 +15,17 @@ const Color _primaryColor = Color(0xFFEE6621);
 
 /// Read-only pan/zoom map surface for [GalliLocationPreview].
 ///
-/// Renders a single MapLibre GL (native, no WebView) map centered on
-/// [latitude]/[longitude] with a fixed marker at that coordinate. Adapted
-/// from GalliMaps app's `GalliMapWidget` + `ViewLocationController`
-/// (MapLibreMap config + reverse-geocode-on-style-loaded pattern), simplified
-/// to drop the app's Riverpod/theme/asset dependencies that this package
-/// doesn't have.
+/// Renders a single MapLibre GL (native, no WebView) map with a fixed marker
+/// per entry in [markers]. Adapted from GalliMaps app's `GalliMapWidget` +
+/// `ViewLocationController` (MapLibreMap config + reverse-geocode-on-style-
+/// loaded pattern), simplified to drop the app's Riverpod/theme/asset
+/// dependencies that this package doesn't have.
 class GalliLocationPreviewMap extends StatefulWidget {
   const GalliLocationPreviewMap({
-    required this.latitude,
-    required this.longitude,
-    this.title,
+    required this.markers,
+    required this.titles,
+    this.selectedIndex,
+    this.onMarkerTapped,
     this.titleColor = const Color(0xFF212121),
     this.markerImageUrl,
     this.markerSize = 44,
@@ -33,18 +34,27 @@ class GalliLocationPreviewMap extends StatefulWidget {
     super.key,
   });
 
-  final double latitude;
-  final double longitude;
+  /// The markers to render. Must be non-empty.
+  final List<GalliLocationMarker> markers;
 
-  /// Label rendered below the marker on the map. Hidden when null/empty.
-  final String? title;
+  /// Label rendered below each marker, index-aligned with [markers]. A null
+  /// or empty entry hides that marker's label (e.g. its name hasn't been
+  /// reverse-geocoded yet). Must be the same length as [markers].
+  final List<String?> titles;
 
-  /// Color of [title].
+  /// Index into [markers] that is currently selected, or null if none is
+  /// selected. The camera re-centers on it whenever this changes.
+  final int? selectedIndex;
+
+  /// Color of every label in [titles].
   final Color titleColor;
 
+  /// Called with the tapped marker's index into [markers].
+  final ValueChanged<int>? onMarkerTapped;
+
   /// URL of a custom marker image to use instead of the bundled default
-  /// (`assets/default-marker.png`). Falls back to the default on load
-  /// failure.
+  /// (`assets/default-marker.png`) for every marker. Falls back to the
+  /// default on load failure.
   final String? markerImageUrl;
 
   /// On-screen marker height/width, in logical pixels. The source image
@@ -56,8 +66,8 @@ class GalliLocationPreviewMap extends StatefulWidget {
   final bool showGalliBranding;
 
   /// Extra space to reserve above the bottom edge for the branding
-  /// watermark and my-location button, so they aren't covered by an
-  /// overlaid bottom sheet.
+  /// watermark, my-location button, and camera-bounds padding, so they
+  /// aren't covered by (or don't collide with) an overlaid bottom sheet.
   final double bottomOverlayPadding;
 
   @override
@@ -76,14 +86,36 @@ class _GalliLocationPreviewMapState extends State<GalliLocationPreviewMap> {
   static const _markerImageId = 'galli-location-preview-marker';
   static const _markerAddMaxAttempts = 5;
   static const _markerAddRetryDelay = Duration(milliseconds: 300);
+  static const _boundsPadding = 48.0;
+  static const _boundsTopPadding = 96.0;
 
   MapLibreMapController? _controller;
   Timer? _loadTimeoutTimer;
   bool _hasError = false;
   int _reloadKey = 0;
-  Symbol? _markerSymbol;
+  List<Symbol?>? _symbols;
 
-  LatLng get _target => LatLng(widget.latitude, widget.longitude);
+  bool get _hasMultipleMarkers => widget.markers.length > 1;
+
+  LatLng _latLngOf(int index) {
+    final marker = widget.markers[index];
+    return LatLng(marker.latitude, marker.longitude);
+  }
+
+  /// Initial camera target: the single marker if there's only one (so the
+  /// pre-style-loaded frame matches exactly what it always did), otherwise
+  /// the centroid of all markers as a reasonable placeholder until
+  /// [_fitBounds] snaps to the real bounds once the style loads.
+  LatLng get _initialTarget {
+    if (!_hasMultipleMarkers) return _latLngOf(0);
+    var latSum = 0.0;
+    var lngSum = 0.0;
+    for (final marker in widget.markers) {
+      latSum += marker.latitude;
+      lngSum += marker.longitude;
+    }
+    return LatLng(latSum / widget.markers.length, lngSum / widget.markers.length);
+  }
 
   static String _styleUrlFor(Brightness brightness) =>
       brightness == Brightness.dark ? _darkStyleUrl : _lightStyleUrl;
@@ -102,28 +134,58 @@ class _GalliLocationPreviewMapState extends State<GalliLocationPreviewMap> {
   @override
   void dispose() {
     _loadTimeoutTimer?.cancel();
+    _controller?.onSymbolTapped.remove(_handleSymbolTapped);
     super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant GalliLocationPreviewMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.title != oldWidget.title ||
-        widget.titleColor != oldWidget.titleColor) {
-      _updateMarkerTitle();
+    if (widget.selectedIndex != oldWidget.selectedIndex) {
+      _animateToSelected();
+    }
+    // Diffed and updated one symbol at a time: the plugin's annotation
+    // manager re-uploads the *entire* symbol layer's GeoJSON data on every
+    // update, which makes every marker on screen flicker briefly. Touching
+    // only the markers whose label actually changed keeps that flicker from
+    // firing on every selection change.
+    for (var i = 0; i < widget.titles.length; i++) {
+      if (widget.titles[i] != oldWidget.titles[i] ||
+          widget.titleColor != oldWidget.titleColor) {
+        _updateSymbolTitle(i, widget.titles[i]);
+      }
     }
   }
 
-  Future<void> _updateMarkerTitle() async {
+  Future<void> _animateToSelected() async {
+    final index = widget.selectedIndex;
     final controller = _controller;
-    final symbol = _markerSymbol;
-    if (controller == null || symbol == null) return;
+    if (index == null || controller == null) return;
+    try {
+      await controller.animateCamera(CameraUpdate.newLatLng(_latLngOf(index)));
+    } catch (_) {
+      // Non-fatal: leave the map where it is.
+    }
+  }
+
+  Future<void> _updateSymbolTitle(int index, String? title) async {
+    final controller = _controller;
+    final symbols = _symbols;
+    if (controller == null || symbols == null) return;
+    final symbol = symbols[index];
+    if (symbol == null) return;
+    final hasTitle = title != null && title.isNotEmpty;
     try {
       await controller.updateSymbol(
         symbol,
         SymbolOptions(
-          textField: widget.title ?? '',
+          textField: hasTitle ? title : '',
+          textAnchor: 'top',
+          textOffset: const Offset(0, 0),
+          textSize: 13,
           textColor: _colorToHex(widget.titleColor),
+          textHaloColor: '#FFFFFF',
+          textHaloWidth: 1.2,
         ),
       );
     } catch (_) {
@@ -144,6 +206,7 @@ class _GalliLocationPreviewMapState extends State<GalliLocationPreviewMap> {
     setState(() {
       _hasError = false;
       _controller = null;
+      _symbols = null;
       _reloadKey++;
     });
     _armLoadTimeout();
@@ -157,50 +220,96 @@ class _GalliLocationPreviewMapState extends State<GalliLocationPreviewMap> {
     try {
       final bytes = await _loadMarkerBytes();
       final iconSize = await _iconSizeFor(bytes, devicePixelRatio);
-      await _addMarkerWithRetry(controller, bytes, iconSize);
+      await _addMarkersWithRetry(controller, bytes, iconSize);
     } catch (_) {
-      // Non-fatal: the map itself still rendered even if the marker didn't.
+      // Non-fatal: the map itself still rendered even if the markers didn't.
+    }
+    if (_hasMultipleMarkers) {
+      await _fitBounds(controller);
     }
   }
 
-  /// Registers the marker image and places it, retrying briefly on failure.
+  /// Registers the shared marker image and places every marker symbol,
+  /// retrying briefly on failure.
   ///
   /// Immediately after `onStyleLoaded` fires, the native style can still
   /// briefly report itself as not fully ready (sprite/glyph resources still
   /// resolving), which makes a same-tick `addImage` call fail. A short
-  /// retry loop absorbs that race instead of silently dropping the marker.
-  Future<void> _addMarkerWithRetry(
+  /// retry loop absorbs that race instead of silently dropping the markers.
+  Future<void> _addMarkersWithRetry(
     MapLibreMapController controller,
     Uint8List bytes,
     double iconSize,
   ) async {
-    final title = widget.title;
-    final hasTitle = title != null && title.isNotEmpty;
-
     for (var attempt = 1; attempt <= _markerAddMaxAttempts; attempt++) {
       try {
         await controller.addImage(_markerImageId, bytes);
-        final symbol = await controller.addSymbol(
-          SymbolOptions(
-            geometry: _target,
-            iconImage: _markerImageId,
-            iconSize: iconSize,
-            iconAnchor: 'bottom',
-            textField: hasTitle ? title : null,
-            textAnchor: hasTitle ? 'top' : null,
-            textOffset: hasTitle ? const Offset(0, 0) : null,
-            textSize: hasTitle ? 13 : null,
-            textColor: hasTitle ? _colorToHex(widget.titleColor) : null,
-            textHaloColor: hasTitle ? '#FFFFFF' : null,
-            textHaloWidth: hasTitle ? 1.2 : null,
-          ),
-        );
-        _markerSymbol = symbol;
+
+        final options = <SymbolOptions>[
+          for (var i = 0; i < widget.markers.length; i++)
+            _symbolOptionsFor(i, iconSize),
+        ];
+
+        final symbols = await controller.addSymbols(options, [
+          for (var i = 0; i < widget.markers.length; i++) {'index': i},
+        ]);
+        _symbols = symbols;
         return;
       } catch (_) {
         if (attempt == _markerAddMaxAttempts) rethrow;
         await Future<void>.delayed(_markerAddRetryDelay);
       }
+    }
+  }
+
+  SymbolOptions _symbolOptionsFor(int index, double iconSize) {
+    final title = widget.titles[index];
+    final showsTitle = title != null && title.isNotEmpty;
+    return SymbolOptions(
+      geometry: _latLngOf(index),
+      iconImage: _markerImageId,
+      iconSize: iconSize,
+      iconAnchor: 'bottom',
+      textField: showsTitle ? title : null,
+      textAnchor: showsTitle ? 'top' : null,
+      textOffset: showsTitle ? const Offset(0, 0) : null,
+      textSize: showsTitle ? 13 : null,
+      textColor: showsTitle ? _colorToHex(widget.titleColor) : null,
+      textHaloColor: showsTitle ? '#FFFFFF' : null,
+      textHaloWidth: showsTitle ? 1.2 : null,
+    );
+  }
+
+  /// Animates the camera so every marker in [widget.markers] is visible,
+  /// padding the bounds so markers don't sit flush against the screen edges
+  /// or under an overlaid bottom sheet.
+  Future<void> _fitBounds(MapLibreMapController controller) async {
+    var minLat = widget.markers.first.latitude;
+    var maxLat = minLat;
+    var minLng = widget.markers.first.longitude;
+    var maxLng = minLng;
+    for (final marker in widget.markers.skip(1)) {
+      if (marker.latitude < minLat) minLat = marker.latitude;
+      if (marker.latitude > maxLat) maxLat = marker.latitude;
+      if (marker.longitude < minLng) minLng = marker.longitude;
+      if (marker.longitude > maxLng) maxLng = marker.longitude;
+    }
+    final bounds = LatLngBounds(
+      southwest: LatLng(minLat, minLng),
+      northeast: LatLng(maxLat, maxLng),
+    );
+    try {
+      await controller.animateCamera(
+        CameraUpdate.newLatLngBounds(
+          bounds,
+          left: _boundsPadding,
+          top: _boundsTopPadding,
+          right: _boundsPadding,
+          bottom: widget.bottomOverlayPadding + _boundsPadding,
+        ),
+      );
+    } catch (_) {
+      // Non-fatal: leave the map at its initial camera position.
     }
   }
 
@@ -236,6 +345,11 @@ class _GalliLocationPreviewMapState extends State<GalliLocationPreviewMap> {
       'packages/galli_maps_kit/$_defaultMarkerAsset',
     );
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
+  void _handleSymbolTapped(Symbol symbol) {
+    final index = symbol.data?['index'] as int?;
+    if (index != null) widget.onMarkerTapped?.call(index);
   }
 
   /// Centers the camera on the device's current location.
@@ -276,13 +390,16 @@ class _GalliLocationPreviewMapState extends State<GalliLocationPreviewMap> {
           key: ValueKey('$_reloadKey-$brightness'),
           styleString: _styleUrlFor(brightness),
           initialCameraPosition: CameraPosition(
-            target: _target,
+            target: _initialTarget,
             zoom: _initialZoom,
           ),
           myLocationEnabled: true,
           myLocationRenderMode: MyLocationRenderMode.normal,
           compassViewPosition: CompassViewPosition.topRight,
-          onMapCreated: (controller) => _controller = controller,
+          onMapCreated: (controller) {
+            _controller = controller;
+            controller.onSymbolTapped.add(_handleSymbolTapped);
+          },
           onStyleLoadedCallback: _onStyleLoaded,
         ),
         if (widget.showGalliBranding)
