@@ -4,10 +4,13 @@ PODS:
     - Flutter
   - integration_test (0.0.1):
     - Flutter
-  - MapLibre (6.27.0)
-  - maplibre_gl (0.26.2):
+  - MapLibre (6.5.0)
+  - maplibre_gl (0.0.1):
     - Flutter
-    - MapLibre (= 6.27.0)
+    - MapLibre (= 6.5.0)
+  - path_provider_foundation (0.0.1):
+    - Flutter
+    - FlutterMacOS
   - share_plus (0.0.1):
     - Flutter
   - url_launcher_ios (0.0.1):
@@ -18,6 +21,7 @@ DEPENDENCIES:
   - galli_maps_kit (from `.symlinks/plugins/galli_maps_kit/ios`)
   - integration_test (from `.symlinks/plugins/integration_test/ios`)
   - maplibre_gl (from `.symlinks/plugins/maplibre_gl/ios`)
+  - path_provider_foundation (from `.symlinks/plugins/path_provider_foundation/darwin`)
   - share_plus (from `.symlinks/plugins/share_plus/ios`)
   - url_launcher_ios (from `.symlinks/plugins/url_launcher_ios/ios`)
 
@@ -34,6 +38,8 @@ EXTERNAL SOURCES:
     :path: ".symlinks/plugins/integration_test/ios"
   maplibre_gl:
     :path: ".symlinks/plugins/maplibre_gl/ios"
+  path_provider_foundation:
+    :path: ".symlinks/plugins/path_provider_foundation/darwin"
   share_plus:
     :path: ".symlinks/plugins/share_plus/ios"
   url_launcher_ios:
@@ -43,10 +49,11 @@ SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
   galli_maps_kit: fb2998e96f87089bf80b5a5e6370ec5a6e8c5937
   integration_test: 252f60fa39af5e17c3aa9899d35d908a0721b573
-  MapLibre: 96726270455ffd183688cf0bd2a3881b0212a57e
-  maplibre_gl: 1e124cfa2d018d2ee5af162a2cfde7632ce14d2c
+  MapLibre: 0ebfa9329d313cec8bf0a5ba5a336a1dc903785e
+  maplibre_gl: be7b98f1c3ed75bf77f321eec04df359d0ff6f62
+  path_provider_foundation: 2b6b4c569c0fb62ec74538f866245ac84301af46
   share_plus: 8b6f8b3447e494cca5317c8c3073de39b3600d1f
-  url_launcher_ios: bb13df5870e8c4234ca12609d04010a21be43dfa
+  url_launcher_ios: 5334b05cef931de560670eeae103fd3e431ac3fe
 
 PODFILE CHECKSUM: 2c49d30413ab6d8a9a80636ef1cb42e582123c79
 
